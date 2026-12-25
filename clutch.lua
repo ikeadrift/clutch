@@ -35,6 +35,8 @@ local rates={0,1/4,1/3,1/2,2/3,3/4,1,5/4,4/3,3/2,5/3,2,5/2,3,4}
 local presets={0,1/4,1/3,1/2,2/3,3/4,7/8,1,9/8,5/4,4/3,3/2,5/3,7/4,15/8,2}
 local ticks=16
 local brake_time=0.35
+-- At 1.0x, a 1x speed gap takes 2.4 beats (the old feel at 120 BPM).
+local settle_beats=2.4
 local function wrapped(x) return (x+0.5)%1-0.5 end
 local function rate_label(rate)
   if rate==0 then return "-" end
@@ -63,10 +65,17 @@ function C:setup()
   self:option("cl_speed","speed mode",{"free","clocked"},1)
   self:option("cl_pulse","link pulse",{"off","on"},1)
   self:option("cl_slip","gear slip",{"on","motors only","off"},1)
-  local spec=require("core/controlspec")
+  local spec=require("core/controlspec").new(0,4,"lin",0.1,1,"x",1/40)
+  -- Sessions and PSETs used whole milliseconds in increments of 50.
+  -- Convert before clamping. Keep the smallest nonzero setting engaged.
+  local unmap=spec.unmap
+  function spec:unmap(v)
+    if v>=50 and v<=4000 and v%50==0 then v=max(0.1,v/1200) end
+    return unmap(self,v)
+  end
   self.ids[#self.ids+1]="cl_settle"
-  params:add_control("cl_settle","settle",spec.new(0,4000,"lin",50,1200,"ms",1/80),
-    function(p) return string.format("%.0f ms",p:get()) end)
+  params:add_control("cl_settle","settle",spec,
+    function(p) return string.format("%.1fx",p:get()) end)
   self:number("cl_return","motor return ms",120,2500,850)
   self:number("cl_drag","friction",0,100,22)
   self:number("cl_force","push",1,100,55)
@@ -86,8 +95,8 @@ function C:setup()
   self:add_levels()
   self:rebuild()
   params:set_action("cl_speed",function(x) self:set_clocked(x==2) end)
-  params:set_action("cl_settle",function(ms)
-    if ms~=0 then return end
+  params:set_action("cl_settle",function(factor)
+    if factor~=0 then return end
     -- Finish an active shift silently, without sweeping through notes.
     for i,w in ipairs(self.w) do
       local s=w.engage
@@ -309,7 +318,7 @@ function C:unlink(i)
 end
 -- Keep the driver's downbeat as the common origin, even when the link
 -- was made halfway round a turn or the driver has been bent by hand.
-function C:engage(g,incoming,j,before,ms)
+function C:engage(g,incoming,j,before,factor)
   local driver=self.w[g.driver]
   local beat=self.beat or clock.get_beats()
   local timed=self.clocked or g.motor
@@ -323,7 +332,8 @@ function C:engage(g,incoming,j,before,ms)
     end
   end
   local origin=timed and (beat*driver.rate/4+wrapped(driver.offset)) or driver.pos
-  local gap=abs(before[j].velocity-(g.v+g.bend)*g.r[j])*240/max(1,clock.get_tempo())
+  local seconds_per_beat=60/max(1,clock.get_tempo())
+  local gap=abs(before[j].velocity-(g.v+g.bend)*g.r[j])*4*seconds_per_beat
   local distance=0
   for k in pairs(incoming.r) do
     local phase=wrapped(origin*g.r[k]/g.r[g.driver]-self.w[k].pos)
@@ -332,23 +342,25 @@ function C:engage(g,incoming,j,before,ms)
   end
   -- Big reversals take longer. Allow a phase-only move when two rates
   -- already match, giving even the shortest setting room to turn.
-  local duration=max(distance*0.75,ms/1000*min(2,math.sqrt(max(gap,2*distance))))
+  local effort=min(2,math.sqrt(max(gap,2*distance)))
+  local beats=max(distance*1.5,settle_beats*factor*effort)
   for k in pairs(incoming.r) do
     local w=self.w[k]
     local delta=before[k].velocity-(g.v+g.bend)*g.r[k]
     local phase=before[k].phase
     w.engage=nil
-    if duration>0.0001 and (abs(delta)>1e-8 or abs(phase)>1e-8) then
+    if beats>0.0001 and (abs(delta)>1e-8 or abs(phase)>1e-8) then
       -- Pick the whole turn nearest the travel of a plain speed glide.
-      local travel=phase+T.round(0.5*delta*duration-phase)
-      w.engage={t=0,duration=duration,slope=delta*duration,distance=travel,travel=0}
+      local slope=delta*seconds_per_beat*beats
+      local travel=phase+T.round(0.5*slope-phase)
+      w.engage={elapsed=0,beats=beats,slope=slope,distance=travel,travel=0}
       w.velocity=before[k].velocity
     end
   end
 end
 function C:mesh(i,x,j,y)
-  local ms=params:get("cl_settle")
-  local ease=ms>0 and abs(self.w[i].velocity)>0.0001 and abs(self.w[j].velocity)>0.0001
+  local factor=params:get("cl_settle")
+  local ease=factor>0 and abs(self.w[i].velocity)>0.0001 and abs(self.w[j].velocity)>0.0001
   local before={}
   if ease then
     for k,w in ipairs(self.w) do before[k]={velocity=w.velocity,rate=w.rate} end
@@ -374,7 +386,7 @@ function C:mesh(i,x,j,y)
   self.edges[#self.edges+1]={a=i,x=x,b=j,y=y}
   self:rebuild(i,ease)
   if ease then
-    self:engage(self.w[i].group,incoming,j,before,ms)
+    self:engage(self.w[i].group,incoming,j,before,factor)
   else
     for k in pairs(incoming.r) do self.w[k].engage=nil end
   end
@@ -532,11 +544,11 @@ end
 -- Cubic Hermite displacement relative to the moving target. Start at
 -- the incoming speed and end at the exact phase with zero relative speed.
 -- Differences of positions keep the last partial timer tick continuous.
-local function settle(w,dt)
+local function settle(w,beat_delta)
   local s=w.engage
   if not s then return 0 end
-  s.t=min(s.t+dt,s.duration)
-  local u=s.t/s.duration
+  s.elapsed=min(s.elapsed+beat_delta,s.beats)
+  local u=s.elapsed/s.beats
   local last=s.travel
   s.travel=s.slope*u*(1-u)^2+s.distance*u*u*(3-2*u)
   if u>=1 then w.engage=nil end
@@ -600,7 +612,10 @@ function C:tick(dt)
     if abs(w.slip-slip)<0.000001 then slip=w.slip end
     w.slip=w.slip-slip
     local shifting=w.engage
-    local extra=slip+g.travel*g.r[i]+settle(w,dt)
+    -- Motor transitions follow the live beat, including tempo changes.
+    -- Coasting rotors still settle if an external transport is stopped.
+    local beat_delta=(self.clocked or g.motor) and self.beat-previous or dt*scale*4
+    local extra=slip+g.travel*g.r[i]+settle(w,beat_delta)
     if shifting and not w.engage and abs(wrapped(w.offset+extra))<1e-10 then
       extra=T.round(w.offset+extra)-w.offset
     end

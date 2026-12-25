@@ -87,7 +87,11 @@ Link two moving rotors to hear the second one ease into the new speed and line u
 2. Hold **column 6** on the first gear row. Tap **column 3** on the second, then release both.
 3. Watch the hands. Once rotor 2 reaches **−2×**, they pass step 1 together on every turn of rotor 1. Try **6 and 4** for a 3:2 ratio. They meet at step 1 every two turns of rotor 1.
 
-**PARAMETERS → EDIT → settle** sets the base time from **0 to 4000 ms** in 50 ms steps. The default is **1200 ms**. Larger speed changes take longer. **0 ms** links instantly. Linking a stopped rotor is always immediate. You can still turn a follower by hand to shift its timing after it settles.
+**PARAMETERS → EDIT → settle** scales the transition from **0.0× to 4.0×** in tenths. **0.0×** links instantly. Try **0.5×** for a quick catch, **1.0×** for the default or **2.0×** for a longer drift.
+
+Clutch uses the gap between the starting and target speeds and the distance to the shared downbeat to work out how many beats it needs. A reversal takes longer than a small adjustment. The shift follows tempo changes while it’s happening. At **1.0×**, the move above from +1× to −2× takes about **4.16 beats** at any tempo.
+
+Linking a stopped rotor is always immediate. After the rotors settle, turn the follower by hand to shift its timing.
 
 ### Read the gear lights
 
