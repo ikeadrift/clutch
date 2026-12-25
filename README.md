@@ -66,7 +66,7 @@ A motor sets the speed relative to the norns clock. A link sets how two rotors m
 | Hold 1 and tap a speed on the **same row** | Run backward. The motor pad breathes gently. |
 | Tap 1 alone | Stop the group and keep its links. |
 | Repeat the same speed and direction | Clear the group’s timing offsets and sync to the clock. |
-| Hold a gear without K2 | All gear rows light up. The brightest pads show the held gear and its partners. Release to leave them alone. |
+| Hold a gear without K2 | The other rows dim. Look for the motor and the held gear’s partners. Release without tapping to keep the links. |
 | Hold a gear and tap another **rotor’s** gear | Link the rotors. Repeat the exact pair to unlink just those two. |
 | K2 + quick gear tap | Remove every link from that rotor. |
 | K2 + gear hold | Brake the group without breaking its links. |
@@ -74,6 +74,30 @@ A motor sets the speed relative to the norns clock. A link sets how two rotors m
 **Try a second link.** With 1 driving 2 at 8:4, hold column 6 on rotor 1’s gear row and tap column 4 on rotor 3’s. Rotor 3 now turns backward three times for every two turns of rotor 1. Hold 8 or 6 to see the two pairs separately. If links share a pad, that pad shows all its partners.
 
 Each link reverses direction. The first column divided by the second gives the speed multiplier from the first rotor to the second. If two motors meet, the first rotor held keeps its motor. Selecting a speed on a follower makes it the driver. Links can branch or form chains. A link that would close a circle is ignored.
+
+### Settle
+
+Link two moving rotors to hear the second one ease into the new speed and line up with the first. The first motor keeps time. A follower that needs to reverse slows through zero, then turns the other way. Only the steps you wrote make sound.
+
+![Two motors at 1×. A 6 to 3 link slows rotor 2, reverses it and brings it to −2×. The hands meet at the top on each turn of rotor 1.](docs/settle.gif)
+
+1. Start with rotors 1 and 2 unlinked. Tap **column 8** on both gear rows, one at a time. Use rows **3 and 7** on grid 256, **2 and 4** on grid 128.
+2. Hold **column 6** on the first gear row. Tap **column 3** on the second, then release both.
+3. Watch the hands. Once rotor 2 reaches **−2×**, they pass step 1 together on every turn of rotor 1. Try **6 and 4** for a 3:2 ratio. They meet at step 1 every two turns of rotor 1.
+
+**PARAMETERS → EDIT → settle** sets the base time from **0 to 4000 ms** in 50 ms steps. The default is **1200 ms**. Larger speed changes take longer. **0 ms** links instantly. Linking a stopped rotor is always immediate. You can still turn a follower by hand to shift its timing after it settles.
+
+### Read the gear lights
+
+Each powered group has one motor. In the example above, look at these three pads.
+
+| Brightness | Pad | Role |
+| --- | --- | --- |
+| Brightest | First gear row, column 8 | Motor speed |
+| Medium | First gear row, column 6 | Driver’s gear |
+| Dim | Second gear row, column 3 | Follower’s gear |
+
+If the motor and a link share one pad, it stays brightest. Hold a linked pad to isolate its partners. Turn on **link pulse** with **K2 + ring 3** to see partners pulse together at different brightnesses. When the group has no motor, its linked pads are equally bright with pulse off.
 
 ### Column reference
 

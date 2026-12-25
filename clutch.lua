@@ -35,6 +35,7 @@ local rates={0,1/4,1/3,1/2,2/3,3/4,1,5/4,4/3,3/2,5/3,2,5/2,3,4}
 local presets={0,1/4,1/3,1/2,2/3,3/4,7/8,1,9/8,5/4,4/3,3/2,5/3,7/4,15/8,2}
 local ticks=16
 local brake_time=0.35
+local function wrapped(x) return (x+0.5)%1-0.5 end
 local function rate_label(rate)
   if rate==0 then return "-" end
   local prefix=rate<0 and "-" or ""
@@ -62,6 +63,10 @@ function C:setup()
   self:option("cl_speed","speed mode",{"free","clocked"},1)
   self:option("cl_pulse","link pulse",{"off","on"},1)
   self:option("cl_slip","gear slip",{"on","motors only","off"},1)
+  local spec=require("core/controlspec")
+  self.ids[#self.ids+1]="cl_settle"
+  params:add_control("cl_settle","settle",spec.new(0,4000,"lin",50,1200,"ms",1/80),
+    function(p) return string.format("%.0f ms",p:get()) end)
   self:number("cl_return","motor return ms",120,2500,850)
   self:number("cl_drag","friction",0,100,22)
   self:number("cl_force","push",1,100,55)
@@ -81,11 +86,24 @@ function C:setup()
   self:add_levels()
   self:rebuild()
   params:set_action("cl_speed",function(x) self:set_clocked(x==2) end)
+  params:set_action("cl_settle",function(ms)
+    if ms~=0 then return end
+    -- Finish an active shift silently, without sweeping through notes.
+    for i,w in ipairs(self.w) do
+      local s=w.engage
+      if s then
+        local left=s.distance-s.travel
+        w.offset,w.pos=(w.offset+left)%1,(w.pos+left)%1
+        w.velocity=w.group.v*w.group.r[i]
+        w.engage=nil
+      end
+    end
+  end)
 end
 
 -- Each group has a signed ratio per rotor relative to its first rotor.
 -- A forest prevents incompatible ratios around a closed loop.
-function C:rebuild(driver)
+function C:rebuild(driver,keep_first)
   self.groups={}
   local function visit(group,i,r)
     if group.r[i] then return end
@@ -98,8 +116,11 @@ function C:rebuild(driver)
       elseif edge.b==i then visit(group,edge.a,-r*edge.y/edge.x) end
     end
   end
-  local old={}
-  for j,rotor in ipairs(self.w) do old[j]=rotor.group; rotor.group=nil end
+  local old,actual={},{}
+  for j,rotor in ipairs(self.w) do
+    old[j],actual[j]=rotor.group,rotor.velocity
+    rotor.group=nil
+  end
   for i,w in ipairs(self.w) do
     if not w.group then
       local g={r={},mass=0,peak=0,bend=0}
@@ -110,7 +131,8 @@ function C:rebuild(driver)
       local first=g.r[driver] and driver or i
       local prev=old[first]
       g.driver=(prev and g.r[prev.driver] and prev.driver) or first
-      if not prev or not prev.motor or not g.r[prev.driver] then
+      local lead=keep_first and g.r[driver]
+      if not lead and (not prev or not prev.motor or not g.r[prev.driver]) then
         for j=1,4 do
           if g.r[j] and old[j] and old[j].motor and old[j].driver==j then
             prev=old[j]; break
@@ -128,13 +150,23 @@ function C:rebuild(driver)
           for j in pairs(g.r) do if self.w[j].rate~=0 then source=j; break end end
         end
         self:set_rate(source,self.w[source].rate)
+      elseif lead then
+        -- When two coasting trains meet, the first supplies the speed.
+        self:speed(g,prev.v*prev.r[first]/g.r[first])
+        for j in pairs(g.r) do self.w[j].rate=0 end
       else
         local p=0
         for j,r in pairs(g.r) do
           local v=old[j] and old[j].v*old[j].r[j] or self.w[j].velocity
+          if self.w[j].engage and not g.r[old[j].driver] then v=actual[j] end
           p=p+v*r
         end
         self:speed(g,p/g.mass)
+      end
+      for j in pairs(g.r) do
+        -- A detached rotor coasts away without finishing the old shift.
+        if old[j] and not g.r[old[j].driver] then self.w[j].engage=nil
+        elseif self.w[j].engage then self.w[j].velocity=actual[j] end
       end
     end
   end
@@ -152,8 +184,12 @@ function C:rebuild(driver)
     end
   end
 end
+function C:cancel_settle(g)
+  for j in pairs(g.r) do self.w[j].engage=nil end
+end
 function C:stop_group(g)
   g.motor,g.bend=nil,0
+  self:cancel_settle(g)
   for j in pairs(g.r) do
     local w=self.w[j]
     w.rate,w.delta,w.slip=0,0,0
@@ -169,6 +205,7 @@ function C:preset(i,x,reverse)
     return
   end
   local direction=reverse and -1 or 1
+  self:cancel_settle(g)
   -- Repeating a signed preset syncs the group. Changing direction alone
   -- must not erase the timing played into the followers.
   local reset=g.motor==x and g.driver==i and sign(w.rate)==direction
@@ -197,6 +234,7 @@ function C:set_clocked(on)
   self.clocked=on
   self.beat=clock.get_beats()
   for _,g in ipairs(self.groups) do
+    self:cancel_settle(g)
     if g.motor then
       self:set_rate(g.driver,self.w[g.driver].rate)
     elseif on then
@@ -224,6 +262,7 @@ end
 function C:steps(i,count)
   if count==0 then return end
   local g=self.w[i].group
+  self:cancel_settle(g)
   if g.motor then g.motor,g.bend=nil,0 end
   for k=1,min(abs(count),#rates*2) do self:step_rate(i,sign(count)) end
 end
@@ -268,7 +307,52 @@ function C:unlink(i)
   end
   self:rebuild()
 end
+-- Keep the driver's downbeat as the common origin, even when the link
+-- was made halfway round a turn or the driver has been bent by hand.
+function C:engage(g,incoming,j,before,ms)
+  local driver=self.w[g.driver]
+  local beat=self.beat or clock.get_beats()
+  local timed=self.clocked or g.motor
+  -- Extreme ratios can transpose the driver down by octaves too.
+  if timed then
+    for k in pairs(g.r) do
+      local w=self.w[k]
+      if incoming.r[k] or w.rate~=before[k].rate then
+        w.offset=(w.pos-beat*w.rate/4)%1
+      end
+    end
+  end
+  local origin=timed and (beat*driver.rate/4+wrapped(driver.offset)) or driver.pos
+  local gap=abs(before[j].velocity-(g.v+g.bend)*g.r[j])*240/max(1,clock.get_tempo())
+  local distance=0
+  for k in pairs(incoming.r) do
+    local phase=wrapped(origin*g.r[k]/g.r[g.driver]-self.w[k].pos)
+    distance=max(distance,abs(phase))
+    before[k].phase=phase
+  end
+  -- Big reversals take longer. Allow a phase-only move when two rates
+  -- already match, giving even the shortest setting room to turn.
+  local duration=max(distance*0.75,ms/1000*min(2,math.sqrt(max(gap,2*distance))))
+  for k in pairs(incoming.r) do
+    local w=self.w[k]
+    local delta=before[k].velocity-(g.v+g.bend)*g.r[k]
+    local phase=before[k].phase
+    w.engage=nil
+    if duration>0.0001 and (abs(delta)>1e-8 or abs(phase)>1e-8) then
+      -- Pick the whole turn nearest the travel of a plain speed glide.
+      local travel=phase+T.round(0.5*delta*duration-phase)
+      w.engage={t=0,duration=duration,slope=delta*duration,distance=travel,travel=0}
+      w.velocity=before[k].velocity
+    end
+  end
+end
 function C:mesh(i,x,j,y)
+  local ms=params:get("cl_settle")
+  local ease=ms>0 and abs(self.w[i].velocity)>0.0001 and abs(self.w[j].velocity)>0.0001
+  local before={}
+  if ease then
+    for k,w in ipairs(self.w) do before[k]={velocity=w.velocity,rate=w.rate} end
+  end
   for n,e in ipairs(self.edges) do
     if (e.a==i and e.b==j) or (e.a==j and e.b==i) then
       if (e.a==i and e.x==x and e.y==y) or (e.b==i and e.x==y and e.y==x) then
@@ -286,8 +370,14 @@ function C:mesh(i,x,j,y)
     self:notice("already linked")
     return
   end
+  local incoming=self.w[j].group
   self.edges[#self.edges+1]={a=i,x=x,b=j,y=y}
-  self:rebuild(i)
+  self:rebuild(i,ease)
+  if ease then
+    self:engage(self.w[i].group,incoming,j,before,ms)
+  else
+    for k in pairs(incoming.r) do self.w[k].engage=nil end
+  end
   self:notice(i.." > "..j.."   "..x..":"..y)
 end
 -- Defer toggles until release, so a two-pad range never changes either bit.
@@ -439,11 +529,28 @@ function C:cross(i,x)
   local decay=({0.68,0.21,0.36,0.86})[i]*params:get("cl_ring")/54
   engine.strike(i,T.hz(self:note(i,x)),force*(level/100),decay,(i-1)/3,sign(w.velocity))
 end
+-- Cubic Hermite displacement relative to the moving target. Start at
+-- the incoming speed and end at the exact phase with zero relative speed.
+-- Differences of positions keep the last partial timer tick continuous.
+local function settle(w,dt)
+  local s=w.engage
+  if not s then return 0 end
+  s.t=min(s.t+dt,s.duration)
+  local u=s.t/s.duration
+  local last=s.travel
+  s.travel=s.slope*u*(1-u)^2+s.distance*u*u*(3-2*u)
+  if u>=1 then w.engage=nil end
+  return s.travel-last
+end
 function C:tick(dt)
   for i,h in pairs(self.held) do
     h.time=h.time+dt
     if h.mod and h.time>=brake_time then
-      if not h.braking then self:notice("brake "..i,0.6); h.braking=true end
+      if not h.braking then
+        self:cancel_settle(self.w[i].group)
+        self:notice("brake "..i,0.6)
+        h.braking=true
+      end
       if self.clocked or self.w[i].group.motor then self:stop_group(self.w[i].group) end
     end
   end
@@ -473,7 +580,10 @@ function C:tick(dt)
         if h and h.braking then loss=loss+12 end
       end
       local v=g.v*math.exp(-loss*dt)
-      if abs(v)*g.peak<0.009 then v=0 end
+      if abs(v)*g.peak<0.009 then
+        if g.v~=0 then self:cancel_settle(g) end
+        v=0
+      end
       self:speed(g,v)
     end
   end
@@ -489,7 +599,11 @@ function C:tick(dt)
     local slip=T.clamp(w.slip*slip_fraction,-dt*3,dt*3)
     if abs(w.slip-slip)<0.000001 then slip=w.slip end
     w.slip=w.slip-slip
-    local extra=slip+g.travel*g.r[i]
+    local shifting=w.engage
+    local extra=slip+g.travel*g.r[i]+settle(w,dt)
+    if shifting and not w.engage and abs(wrapped(w.offset+extra))<1e-10 then
+      extra=T.round(w.offset+extra)-w.offset
+    end
     w.velocity=g.v*g.r[i]+extra/dt
     local a=w.pos*16
     local b=a+w.velocity*16*dt
@@ -523,6 +637,13 @@ function C:inspect_gear(i,x)
   end
   return true
 end
+-- Reserve separate brightness bands, even at the peak of a link pulse.
+-- A pad that also sets the motor is painted last, in the highest band.
+local function link_light(group,i,pulse)
+  if not group.motor then return pulse and 7+T.round(8*pulse) or 12 end
+  if group.driver==i then return pulse and 7+T.round(3*pulse) or 9 end
+  return pulse and 4+T.round(2*pulse) or 5
+end
 function C:spotlight(g,i,y,gear)
   -- Wait until release can no longer set a speed. A two-key gesture
   -- already consumed the tap, so show both rows immediately in that case.
@@ -531,23 +652,26 @@ function C:spotlight(g,i,y,gear)
     if h.used or h.time>=brake_time then active=true;break end
   end
   if not active then return false end
+  local w=self.w[i]
+  local group=w.group
   local lit={}
   local held=self.held[i]
   if held then
-    lit[held.x]=true
-    if held.reverse then lit[held.reverse]=true end
+    lit[held.x]=15
+    if held.reverse then lit[held.reverse]=15 end
   end
   for _,e in ipairs(self.edges) do
     if self:inspect_gear(e.a,e.x) or self:inspect_gear(e.b,e.y) then
-      if i==e.a then lit[e.x]=true end
-      if i==e.b then lit[e.y]=true end
+      local l=group.motor and link_light(group,i) or 15
+      if i==e.a then lit[e.x]=l end
+      if i==e.b then lit[e.y]=l end
+      if group.motor and group.driver==i and group.r[e.a] then lit[group.motor]=15 end
     end
   end
-  local w=self.w[i]
   for x=1,16 do
     g:led(x,y+1,w.hits[x] and 1 or 0)
-    local guide=(x==1 or x%4==0) and 7 or 5
-    g:led(x,y+gear,lit[x] and 15 or guide)
+    local guide=(x==1 or x%4==0) and 2 or 1
+    g:led(x,y+gear,lit[x] or guide)
     if self.rows==4 then
       g:led(x,y+2,w.accent[x] and x>=w.lo and x<=w.hi and 1 or 0)
       g:led(x,y+4,x==w.pitch and 0 or 1)
@@ -562,6 +686,9 @@ function C:draw_grid(g,i,y)
   local current=T.round(w.pos*16)%16+1
   local edit=w.edits[#w.edits]
   local pitch=edit and (w.offsets[edit.step] or 7) or w.pitch
+  local group=w.group
+  local motor=group.driver==i and group.motor
+  local powered=group.motor and group.mass>1
   local fader
   if self.shift and self.rows==4 then
     local level=params:get("cl_level"..i)
@@ -573,7 +700,8 @@ function C:draw_grid(g,i,y)
     if w.flash>0 and w.step==x then l=15 end
     if edit and edit.step==x then l=15 end
     g:led(x,y+1,l)
-    g:led(x,y+gear,(x==1 or x%4==0) and 4 or 2)
+    local guide=(x==1 or x%4==0) and 2 or 1
+    g:led(x,y+gear,powered and guide or guide*2)
     if self.rows==4 then
       if fader then
         g:led(x,y+2,x==fader and 15 or (x<fader and 6 or 0))
@@ -597,31 +725,33 @@ function C:draw_grid(g,i,y)
       g:led(x,y+4,light)
     end
   end
-  local motor=w.group.driver==i and w.group.motor
-  local reverse=motor and w.rate<0
-  local breath=reverse and (1+math.cos(util.time()*math.pi*0.8))/2
-  local linked=false
+  local motor_pulse
+  if self.held[i] then g:led(self.held[i].x,y+gear,15) end
   for n,e in ipairs(self.edges) do
     if e.a==i or e.b==i then
       local col=e.a==i and e.x or e.y
-      local level=12
-      if col==motor then linked=true end
+      local pulse
       if self.phase then
         local t=(self.phase-(self.pulses[n]-1)/3)%1
-        -- Keep the link peaks together while the reverse motor breathes
-        -- between them. Followers never display a motor of their own.
-        local low=reverse and col==motor and (8+4*breath) or 7
-        level=T.round(low+(15-low)*math.cos(math.pi*t)^6)
+        pulse=math.cos(math.pi*t)^6
       end
-      g:led(col,y+gear,level)
+      if col==motor then motor_pulse=pulse
+      else g:led(col,y+gear,link_light(group,i,pulse)) end
     end
   end
-  if reverse and not (linked and self.phase) then
-    g:led(motor,y+gear,9+T.round(6*breath))
-  elseif motor and not linked then
-    g:led(motor,y+gear,15)
+  if motor then
+    local level=15
+    if w.rate<0 then
+      local breath=(1+math.cos(util.time()*math.pi*0.8))/2
+      local low=powered and 11 or 9
+      level=low+(15-low)*breath
+    end
+    if motor_pulse then
+      local low=w.rate<0 and (level+11)/2 or 12
+      level=low+(15-low)*motor_pulse
+    end
+    g:led(motor,y+gear,T.round(level))
   end
-  if self.held[i] then g:led(self.held[i].x,y+gear,15) end
 end
 function C:draw_arc(a,i)
   local w=self.w[i]
@@ -669,7 +799,11 @@ function C:screen()
     T.line(cx,33,cx+10*math.sin(theta),33-10*math.cos(theta),15)
     if w.flash>0 then T.box(cx-1,32,3,3,15) end
     local label=(self.clocked or w.group.motor) and rate_label(w.rate) or tostring(i)
-    T.txt(cx-2*#label,18,label,i==self.focus and 15 or 6)
+    if w.engage then
+      local speed=w.velocity*240/max(1,clock.get_tempo())
+      label=string.format("%+.1f",abs(speed)<0.05 and 0 or speed)
+    end
+    T.txt(cx-2*#label,18,label,(w.engage or i==self.focus) and 15 or 6)
     if w.group.motor and w.group.driver==i then T.line(cx-6,48,cx+6,48,15) end
   end
 end
