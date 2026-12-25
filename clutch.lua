@@ -6,6 +6,7 @@
 -- 1 stop / 8 normal
 -- 1 + speed: reverse
 -- hold two rows to link
+-- gear + arc: direction
 -- turn follower to slip
 --
 -- 256: steps, accents,
@@ -145,7 +146,7 @@ function C:setup()
   self:number("cl_ring","decay",5,100,54)
   self:number("cl_root","transpose",-12,12,0)
   self.w=T.array(4,function(i)
-    local w={pos=-0.002,velocity=0,rate=0,delta=0,offset=0,slip=0,hits=bits(pattern[i]),accent=bits({1,9}),
+    local w={pos=-0.002,velocity=0,rate=0,dir=1,delta=0,offset=0,slip=0,hits=bits(pattern[i]),accent=bits({1,9}),
       pitch=7,offsets={},edits={},glow={},flash=0,step=0,lo=1,hi=16}
     self:option("cl_pitch"..i,"rotor "..i.." pitch",
       T.array(16,function(x) return string.format("%+d st",pitches[x]) end),7)
@@ -156,6 +157,11 @@ function C:setup()
   self.held={}
   self.groups={}
   self:add_levels()
+  params:add_group("cl_directions","direction",4)
+  for i=1,4 do
+    self:option("cl_dir"..i,"rotor "..i,{"forward","reverse"},1)
+    params:set_action("cl_dir"..i,function(x) self:direct(i,x==1 and 1 or -1) end)
+  end
   self:add_midi()
   self:rebuild()
   params:set_action("cl_speed",function(x) self:set_clocked(x==2) end)
@@ -205,19 +211,19 @@ function C:layout_links()
   self.links,self.stems=links,stems
 end
 
--- Each group has a signed ratio per rotor relative to its first rotor.
+-- Only the magnitude travels through a link. Each rotor owns its sign.
 -- A forest prevents incompatible ratios around a closed loop.
 function C:rebuild(driver,keep_first)
   self.groups={}
   local function visit(group,i,r)
     if group.r[i] then return end
-    group.r[i]=r
+    group.r[i]=r*self.w[i].dir
     group.mass=group.mass+r*r
     group.peak=max(group.peak,abs(r))
     self.w[i].group=group
     for _,edge in ipairs(self.edges) do
-      if edge.a==i then visit(group,edge.b,-r*edge.x/edge.y)
-      elseif edge.b==i then visit(group,edge.a,-r*edge.y/edge.x) end
+      if edge.a==i then visit(group,edge.b,r*edge.x/edge.y)
+      elseif edge.b==i then visit(group,edge.a,r*edge.y/edge.x) end
     end
   end
   local old,actual={},{}
@@ -247,7 +253,7 @@ function C:rebuild(driver,keep_first)
         g.driver,g.motor=prev.driver,prev.motor
         local ratio=prev.r[g.driver]/g.r[g.driver]
         g.bend=prev.bend*ratio
-        self:set_rate(g.driver,presets[g.motor]*sign(self.w[g.driver].rate))
+        self:set_rate(g.driver,presets[g.motor]*self.w[g.driver].dir)
       elseif self.clocked then
         local source=first
         if self.w[source].rate==0 then
@@ -302,6 +308,24 @@ function C:stop_group(g)
   end
   self:speed(g,0)
 end
+function C:direct(i,dir)
+  local w=self.w[i]
+  if dir==w.dir then return end
+  local g=w.group
+  w.dir=dir
+  g.r[i]=-g.r[i]
+  w.rate,w.velocity=-w.rate,-w.velocity
+  w.delta,w.slip=0,0
+  -- Reverse around this exact position. The rest of the group keeps its
+  -- clock, even when the rotor being turned is the motor or mid-chain.
+  if (g.motor or self.clocked) and w.rate~=0 then
+    w.offset=(w.pos-(self.beat or clock.get_beats())*w.rate/4)%1
+  end
+  if w.engage then
+    local s=w.engage
+    s.slope,s.distance,s.travel=-s.slope,-s.distance,-s.travel
+  end
+end
 function C:preset(i,x,reverse)
   local w=self.w[i]
   local g=w.group
@@ -310,11 +334,12 @@ function C:preset(i,x,reverse)
     self:notice("stop "..i,0.65)
     return
   end
-  local direction=reverse and -1 or 1
+  local direction=reverse and -1 or w.dir
   self:cancel_settle(g)
   -- Repeating a signed preset syncs the group. Changing direction alone
   -- must not erase the timing played into the followers.
   local reset=g.motor==x and g.driver==i and sign(w.rate)==direction
+  if reverse then params:set("cl_dir"..i,2) end
   g.driver,g.motor,g.bend=i,x,0
   for j in pairs(g.r) do
     self.w[j].slip=0
@@ -326,6 +351,9 @@ function C:preset(i,x,reverse)
 end
 function C:set_rate(i,rate)
   local g=self.w[i].group
+  if rate~=0 and sign(rate)~=self.w[i].dir then
+    params:set("cl_dir"..i,rate<0 and 2 or 1)
+  end
   local v=rate/g.r[i]
   -- Only unpowered clocked motion is limited to the manual speed range.
   if not g.motor then
@@ -381,11 +409,20 @@ function C:speed(g,v)
 end
 function C:impulse(i,dv)
   local g=self.w[i].group
-  self:speed(g,g.v+dv*g.r[i]/g.mass)
+  local speed=g.v+dv*g.r[i]/g.mass
+  if speed<0 then params:set("cl_dir"..i,self.w[i].dir==1 and 2 or 1) end
+  self:speed(g,abs(speed))
 end
 function C:turn(i,d)
   local w=self.w[i]
   local g=w.group
+  local held=self.held[i]
+  if held and not held.mod and not self.shift then
+    held.used=true
+    params:set("cl_dir"..i,d<0 and 2 or 1)
+    self:notice("rotor "..i..(d<0 and "  reverse" or "  forward"),0.8)
+    return
+  end
   if not g.motor and g.v==0 then g.driver=i end
   local slip=params:get("cl_slip")
   if i~=g.driver and g.v~=0 and (slip==1 or (slip==2 and g.motor)) then
@@ -441,8 +478,7 @@ function C:engage(g,incoming,j,before,factor)
     distance=max(distance,abs(phase))
     before[k].phase=phase
   end
-  -- Big reversals take longer. Allow a phase-only move when two rates
-  -- already match, giving even the shortest setting room to turn.
+  -- Allow a phase-only move when the rates already match.
   local effort=min(2,math.sqrt(max(gap,2*distance)))
   local beats=max(distance*1.5,settle_beats*factor*effort)
   for k in pairs(incoming.r) do
@@ -454,6 +490,14 @@ function C:engage(g,incoming,j,before,factor)
       -- Pick the whole turn nearest the travel of a plain speed glide.
       local slope=delta*seconds_per_beat*beats
       local travel=phase+T.round(0.5*slope-phase)
+      -- The nearest downbeat can lie behind a slow follower. Choose the
+      -- next one in its direction if the cubic would backtrack to reach it.
+      local a,b=before[k].velocity,(g.v+g.bend)*g.r[k]
+      if a*b>0 then
+        local duration=seconds_per_beat*beats
+        local least=duration*(abs(a)+abs(b)-math.sqrt(a*b))/3
+        if sign(b)*(b*duration+travel)<least then travel=travel+sign(b) end
+      end
       w.engage={elapsed=0,beats=beats,slope=slope,distance=travel,travel=0}
       w.velocity=before[k].velocity
     end
@@ -597,8 +641,8 @@ end
 function C:action()
   if self:moving() then
     for _,g in ipairs(self.groups) do self:stop_group(g) end
-  elseif self.clocked then self:set_rate(self.focus,1)
-  else self:impulse(self.focus,0.75) end
+  elseif self.clocked then self:set_rate(self.focus,self.w[self.focus].dir)
+  else self:impulse(self.focus,0.75*self.w[self.focus].dir) end
 end
 function C:note(i,step)
   local w=self.w[i]

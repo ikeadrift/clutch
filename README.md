@@ -21,7 +21,7 @@ Wait for installation to finish, restart norns once so it finds the engine, then
 Clutch opens stopped. A fresh install has a few hits on each rotor.
 
 1. **Start the bass.** Tap column **8** on the first gear row. Rotor 1 makes one turn in four beats.
-2. **Add the second rotor.** Hold that same pad. While it’s down, tap column **4** on the second gear row. Release both. Rotor 2 runs backward twice as fast.
+2. **Add the second rotor.** Hold that same pad. While it’s down, tap column **4** on the second gear row. Release both. Rotor 2 runs twice as fast. Each rotor keeps its own direction.
 3. **Bend the pair.** Turn ring 1 against the motion, then let go. Both rotors ease back to speed.
 4. **Move just one part.** Nudge ring 2. Its hits shift against the bass while the motor keeps time. Tap the first gear row’s **8** again to line them back up.
 
@@ -39,7 +39,7 @@ Each ring gets four rows. The bright pitch stripe ends each block.
 | --- | --- | --- |
 | 1 · 5 · 9 · 13 | Steps | Tap to add or remove a hit. Hold a step to tune it. |
 | 2 · 6 · 10 · 14 | Accents | Tap for a stronger hit. Hold one end of a range and tap the other to loop it. |
-| 3 · 7 · 11 · 15 | Gears | Tap for speed. Hold across two gear rows to link rotors. |
+| 3 · 7 · 11 · 15 | Gears | Tap for speed. Hold across rows to link. Hold a gear and turn its ring to set direction. |
 | 4 · 8 · 12 · 16 | Pitch | Tap to transpose a rotor. The dark gap is its tuning. Each sounding pitch briefly lights up. |
 
 **Tune one hit.** Hold row 1, column 7. Tap row 4, column 13, then release the step. Only step 7 goes up an octave. Hold it and tap pitch column 7 to remove its offset. Tuning an empty step adds a hit.
@@ -58,12 +58,13 @@ Each ring gets a step row and a gear row. Hold **K2** and tap a step to toggle i
 
 A motor sets the speed relative to the norns clock. A link sets how two rotors move relative to each other. The same columns do different things depending on whether your fingers are on one row or two.
 
-![Grid 256 gestures. Hold 1 and tap 8 on row 3 for reverse. With rotor 1 at 1×, hold row 3 column 8 and tap row 7 column 4 to link rotor 2 at −2×.](docs/gears.png)
+![Grid 256 gestures. Hold 1 and tap 8 on row 3 for reverse. With rotor 1 at 1×, hold row 3 column 8 and tap row 7 column 4 to link a forward rotor 2 at 2×.](docs/gears.png)
 
 | Gesture | Result |
 | --- | --- |
-| Tap a speed | Run forward. A tap is shorter than 0.35 seconds. |
-| Hold 1 and tap a speed on the **same row** | Run backward. The motor pad breathes gently. |
+| Tap a speed | Run at that speed in the rotor’s current direction. A tap is shorter than 0.35 seconds. |
+| Hold any gear and turn its **matching arc ring** | Clockwise sets forward. Counterclockwise sets reverse. Only that rotor changes direction. |
+| Hold 1 and tap a speed on the **same row** | Start a reverse motor. The motor pad breathes gently. |
 | Tap 1 alone | Stop the group and keep its links. |
 | Repeat the same speed and direction | Clear the group’s timing offsets and sync to the clock. |
 | Hold a gear without K2 | The other rows dim. Look for the motor and the held gear’s partners. Release without tapping to keep the links. |
@@ -71,29 +72,31 @@ A motor sets the speed relative to the norns clock. A link sets how two rotors m
 | K2 + quick gear tap | Remove every link from that rotor. |
 | K2 + gear hold | Brake the group without breaking its links. |
 
-**Try a second link.** With 1 driving 2 at 8:4, hold column 6 on rotor 1’s gear row and tap column 4 on rotor 3’s. Rotor 3 now turns backward three times for every two turns of rotor 1. Hold 8 or 6 to see the two pairs separately. If links share a pad, that pad shows all its partners.
+**Reverse a follower.** With 1 driving 2, hold any pad on row 7 (row 4 on a 128). Turn ring 2 counterclockwise, then release the pad. The playhead turns back where it is. Rotor 1 keeps the motor. Turn clockwise with the pad held to go forward again. A speed tap keeps the selected direction. You can also set each rotor in **PARAMETERS → EDIT → direction**.
+
+**Try a second link.** With 1 driving 2 at 8:4, hold column 6 on rotor 1’s gear row and tap column 4 on rotor 3’s. Rotor 3 now turns three times for every two turns of rotor 1. Hold 8 or 6 to see the two pairs separately. If links share a pad, that pad shows all its partners.
 
 **Which motor leads?** If both sides have motors, hold the side you want to keep first. Its motor drives the whole group. With only one motor, you can change the ratio from either end. Tap a speed on a follower to make it the new driver.
 
 In a **1 → 2 → 3** chain, rotor 1 has the motor underline. Rotor 2 has a plain connector from 1 and a short bar on its link to 3. Start a motor on 3 and the bars switch ends.
 
-Each link reverses direction. Divide the driving gear’s column by the other gear’s column to get the multiplier. At **10:2**, a **1×** motor stays at **1×** and its follower runs at **−5×**. Links can branch or form chains. Clutch ignores links that would close a circle.
+Links change speed. Each rotor keeps its direction, even through a stop or a session reload. New rotors start forward. Divide the driving gear’s column by the other gear’s column to get the multiplier. At **10:2**, a **1×** motor stays at **1×** and its follower runs at **5×** or **−5×**, whichever direction you chose. Links can branch or form chains. Clutch ignores links that would close a circle.
 
 At extreme ratios, a rotor can cross several notes in one timer tick. Clutch plays up to four of the latest hits from that turn and counts every step for timing and accents.
 
 ### Settle
 
-Link two moving rotors to hear the follower ease into the new speed and line up with the driver. The motor keeps time. A follower that needs to reverse slows through zero, then turns the other way. Only the steps you wrote make sound.
+Link two moving rotors to hear the follower ease into the new speed and line up with the driver. The motor keeps time. Only the steps you wrote make sound.
 
-![Two motors at 1×. A 6 to 3 link slows rotor 2, reverses it and brings it to −2×. The hands meet at the top on each turn of rotor 1.](docs/settle.gif)
+![Two motors at 1×. A 6 to 3 link brings rotor 2 up to 2×. The hands meet at the top on each turn of rotor 1.](docs/settle.gif)
 
 1. Start with rotors 1 and 2 unlinked. Tap **column 8** on both gear rows, one at a time. Use rows **3 and 7** on grid 256, **2 and 4** on grid 128.
 2. Hold **column 6** on the first gear row. Tap **column 3** on the second, then release both.
-3. Watch the hands. Once rotor 2 reaches **−2×**, they pass step 1 together on every turn of rotor 1. Try **6 and 4** for a 3:2 ratio. They meet at step 1 every two turns of rotor 1.
+3. Watch the hands. Once rotor 2 reaches **2×**, they pass step 1 together on every turn of rotor 1. Try **6 and 4** for a 3:2 ratio. They meet at step 1 every two turns of rotor 1.
 
 **PARAMETERS → EDIT → settle** scales the transition from **0.0× to 4.0×** in tenths. **0.0×** links instantly. Try **0.5×** for a quick catch, **1.0×** for the default or **2.0×** for a longer drift.
 
-Clutch uses the gap between the starting and target speeds and the distance to the shared downbeat to work out how many beats it needs. A reversal takes longer than a small adjustment. The shift follows tempo changes while it’s happening. At **1.0×**, the move above from +1× to −2× takes about **4.16 beats** at any tempo.
+Clutch uses the gap between the starting and target speeds and the distance to the shared downbeat to work out how many beats it needs. The shift follows tempo changes while it’s happening. At **1.0×**, the move above from 1× to 2× takes **2.4 beats** at any tempo.
 
 Linking a stopped rotor is always immediate. After the rotors settle, turn the follower by hand to shift its timing.
 
@@ -153,6 +156,6 @@ Each arc ring plays one rotor. Faster rotors strike harder. Hold **K2** to switc
 
 **Clocked.** Turn an unpowered ring to step through ratios, past zero into reverse. E2 selects a rotor. E3 takes over its speed from the motor. Grid motors work in either mode.
 
-**E1** sets the overall level. **K3** stops all moving rotors. When stopped, K3 pushes the selected rotor. **K2 + K3** saves the session. Leaving the script also saves it. Patterns, tunings, links, accent ranges, levels and timing offsets return with the rotors stopped.
+**E1** sets the overall level. **K3** stops all moving rotors. When stopped, K3 pushes the selected rotor. **K2 + K3** saves the session. Leaving the script also saves it. Patterns, tunings, links, directions, accent ranges, levels and timing offsets return with the rotors stopped.
 
 In **PARAMETERS → EDIT**, adjust **motor return ms** for a longer or shorter rebound. **Gear slip** determines when you can shift a follower independently. Choose **on** for any moving group, **motors only** for powered groups, or **off** to move the group together from any ring.
