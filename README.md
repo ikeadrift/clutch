@@ -1,7 +1,5 @@
 # clutch
 
-Clutch is a polyrhythmic engine: four 16-step rotors for use with norns, grid and arc. Turn on motors, create links, and play with manual overrides.
-
 ![Clutch on norns. Four rotors form two pairs at 96 BPM. The first and third rotors drive the others.](docs/clutch.gif)
 
 Dots are notes. Underlines show enabled motors, and connecting lines show links. Negative rates mean the rotor is spinning backwards.
