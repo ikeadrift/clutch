@@ -73,11 +73,15 @@ A motor sets the speed relative to the norns clock. A link sets how two rotors m
 
 **Try a second link.** With 1 driving 2 at 8:4, hold column 6 on rotor 1’s gear row and tap column 4 on rotor 3’s. Rotor 3 now turns backward three times for every two turns of rotor 1. Hold 8 or 6 to see the two pairs separately. If links share a pad, that pad shows all its partners.
 
-Each link reverses direction. The first column divided by the second gives the speed multiplier from the first rotor to the second. If two motors meet, the first rotor held keeps its motor. Selecting a speed on a follower makes it the driver. Links can branch or form chains. A link that would close a circle is ignored.
+**Which motor leads?** If both sides have motors, hold the side you want to keep first. Its motor drives the whole group. With only one motor, you can change the ratio from either end. Tap a speed on a follower to make it the new driver.
+
+Each link reverses direction. Divide the driving gear’s column by the other gear’s column to get the multiplier. At **10:2**, a **1×** motor stays at **1×** and its follower runs at **−5×**. Links can branch or form chains. Clutch ignores links that would close a circle.
+
+At extreme ratios, a rotor can cross several notes in one timer tick. Clutch plays up to four of the latest hits from that turn and counts every step for timing and accents.
 
 ### Settle
 
-Link two moving rotors to hear the second one ease into the new speed and line up with the first. The first motor keeps time. A follower that needs to reverse slows through zero, then turns the other way. Only the steps you wrote make sound.
+Link two moving rotors to hear the follower ease into the new speed and line up with the driver. The motor keeps time. A follower that needs to reverse slows through zero, then turns the other way. Only the steps you wrote make sound.
 
 ![Two motors at 1×. A 6 to 3 link slows rotor 2, reverses it and brings it to −2×. The hands meet at the top on each turn of rotor 1.](docs/settle.gif)
 

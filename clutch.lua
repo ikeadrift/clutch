@@ -29,7 +29,7 @@ local pitches={-12,-10,-9,-7,-5,-2,0,2,3,5,7,10,12,14,15,19}
 local pulse_time=0.16
 local base={38,50,57,65}
 local pattern={{1,7,11},{5,13,16},{1,4,8,10,14},{3,6,12,15}}
-local cap=1.55 -- maximum turns/second, even on the smallest gear
+local cap=1.55 -- maximum turns/second when coasting
 -- Signed turns per four beats. Linked followers can also have gear-derived rates.
 local rates={0,1/4,1/3,1/2,2/3,3/4,1,5/4,4/3,3/2,5/3,2,5/2,3,4}
 local presets={0,1/4,1/3,1/2,2/3,3/4,7/8,1,9/8,5/4,4/3,3/2,5/3,7/4,15/8,2}
@@ -45,7 +45,10 @@ local function rate_label(rate)
   for d=1,64 do
     local n=T.round(rate*d)
     if abs(rate*d-n)<1e-7 then
-      return prefix..n..(d==1 and "x" or "/"..d)
+      local label=prefix..n..(d==1 and "x" or "/"..d)
+      -- Long fractions from chained gears must fit above one rotor.
+      if #label>7 then return prefix..string.format("%.4g",rate) end
+      return label
     end
   end
   return prefix..string.format("%.2g",rate)
@@ -151,7 +154,7 @@ function C:rebuild(driver,keep_first)
       if prev and prev.motor and g.r[prev.driver] then
         g.driver,g.motor=prev.driver,prev.motor
         local ratio=prev.r[g.driver]/g.r[g.driver]
-        g.bend=T.clamp(prev.bend*ratio,-3/g.peak,3/g.peak)
+        g.bend=prev.bend*ratio
         self:set_rate(g.driver,presets[g.motor]*sign(self.w[g.driver].rate))
       elseif self.clocked then
         local source=first
@@ -230,12 +233,15 @@ end
 function C:set_rate(i,rate)
   local g=self.w[i].group
   local v=rate/g.r[i]
-  -- Transpose an extreme gear train down by octaves, preserving every ratio.
-  while abs(v)*g.peak>rates[#rates]+1e-7 do v=v/2 end
+  -- Only unpowered clocked motion is limited to the manual speed range.
+  if not g.motor then
+    while abs(v)*g.peak>rates[#rates]+1e-7 do v=v/2 end
+  end
   g.v=v*clock.get_tempo()/240
   for j,r in pairs(g.r) do
     local w=self.w[j]
-    w.rate,w.velocity,w.delta=v*r,g.v*r,0
+    w.rate=(g.motor and j==i) and rate or v*r
+    w.velocity,w.delta=g.v*r,0
   end
 end
 function C:set_clocked(on)
@@ -296,7 +302,8 @@ function C:turn(i,d)
   end
   if g.motor then
     local push=d*params:get("cl_force")/4400
-    g.bend=T.clamp(g.bend+push/g.r[i],-3/g.peak,3/g.peak)
+    local limit=3/abs(g.r[g.driver])
+    g.bend=T.clamp(g.bend+push/g.r[i],-limit,limit)
     return
   end
   if self.clocked then
@@ -322,11 +329,11 @@ function C:engage(g,incoming,j,before,factor)
   local driver=self.w[g.driver]
   local beat=self.beat or clock.get_beats()
   local timed=self.clocked or g.motor
-  -- Extreme ratios can transpose the driver down by octaves too.
+  -- Leave the powered side on its original downbeat.
   if timed then
     for k in pairs(g.r) do
       local w=self.w[k]
-      if incoming.r[k] or w.rate~=before[k].rate then
+      if incoming.r[k] or (not g.motor and w.rate~=before[k].rate) then
         w.offset=(w.pos-beat*w.rate/4)%1
       end
     end
@@ -381,6 +388,11 @@ function C:mesh(i,x,j,y)
   if self.w[i].group==self.w[j].group then
     self:notice("already linked")
     return
+  end
+  -- Resolve ownership after splitting the old link. A sole motor always
+  -- leads. If both sides have motors, the first side held wins.
+  if not self.w[i].group.motor and self.w[j].group.motor then
+    i,x,j,y=j,y,i,x
   end
   local incoming=self.w[j].group
   self.edges[#self.edges+1]={a=i,x=x,b=j,y=y}
@@ -522,13 +534,13 @@ local function accented(w,x)
   local distance=back and -((ref-x)%16) or (x-ref)%16
   return w.accent[w.lo+(head-w.lo+distance)%(w.hi-w.lo+1)]
 end
-function C:cross(i,x)
+function C:cross(i,x,steps)
   local w=self.w[i]
   -- Advance through rests, mutes and the step-16 seam without restarting.
   if w.lo~=1 or w.hi~=16 then
     local dir=sign(w.velocity)
-    if w.cursor then w.cursor=w.lo+(w.cursor-w.lo+dir)%(w.hi-w.lo+1)
-    else w.cursor=dir<0 and w.hi or w.lo end
+    local prev=w.cursor or (dir<0 and w.hi+1 or w.lo-1)
+    w.cursor=w.lo+(prev-w.lo+dir*(steps or 1))%(w.hi-w.lo+1)
     w.last_step=x
   end
   if not w.hits[x] then return end
@@ -540,6 +552,27 @@ function C:cross(i,x)
   local force=(0.36+0.46*min(1,abs(w.velocity)))*(accented(w,x) and 1.2 or 0.77)
   local decay=({0.68,0.21,0.36,0.86})[i]*params:get("cl_ring")/54
   engine.strike(i,T.hz(self:note(i,x)),force*(level/100),decay,(i-1)/3,sign(w.velocity))
+end
+function C:crossings(i,first,last,dir)
+  -- A fast chain can turn many times in one timer tick. Keep up to four
+  -- hits from the latest lap, counting all skipped steps in the accent loop.
+  local count=(last-first)*dir+1
+  local start=first
+  if count>4 then
+    local hits=0
+    for n=0,min(count,16)-1 do
+      start=last-n*dir
+      if self.w[i].hits[start%16+1] then
+        hits=hits+1
+        if hits==4 then break end
+      end
+    end
+  end
+  local steps=(start-first)*dir+1
+  for k=start,last,dir do
+    self:cross(i,k%16+1,steps)
+    steps=1
+  end
 end
 -- Cubic Hermite displacement relative to the moving target. Start at
 -- the incoming speed and end at the exact phase with zero relative speed.
@@ -581,7 +614,7 @@ function C:tick(dt)
       if g.bend~=0 then
         -- Integrate the speed change exactly, even across uneven timer ticks.
         local v=g.bend*math.exp(-recovery*dt)
-        if abs(v)*g.peak<0.0001 then v=0 end
+        if abs(v*g.r[g.driver])<0.0001 then v=0 end
         g.travel=(g.bend-v)/recovery
         g.bend=v
       end
@@ -631,9 +664,9 @@ function C:tick(dt)
     w.offset=(w.offset+extra)%1
     -- Cross unwrapped boundaries before reducing the rotor modulo one.
     if b>a then
-      for k=floor(a)+1,floor(b) do self:cross(i,k%16+1) end
+      self:crossings(i,floor(a)+1,floor(b),1)
     elseif b<a then
-      for k=math.ceil(a)-1,math.ceil(b),-1 do self:cross(i,k%16+1) end
+      self:crossings(i,math.ceil(a)-1,math.ceil(b),-1)
     end
     w.pos=(b/16)%1
   end
@@ -773,7 +806,7 @@ function C:draw_arc(a,i)
   for x,on in ipairs(w.hits) do
     if on then T.led(a,i,(x-1)*4,accented(w,x) and 11 or 6) end
   end
-  for k=T.round(abs(w.velocity)*6),1,-1 do
+  for k=min(10,T.round(abs(w.velocity)*6)),1,-1 do
     T.led(a,i,w.pos*64-k*sign(w.velocity),11-k)
   end
   T.led(a,i,w.pos*64,15)
