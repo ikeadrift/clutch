@@ -1,14 +1,14 @@
 # clutch
 
-Four 16-step rotors for monome norns, grid and arc. Give one rotor a motor, link a second rotor to it, then turn either ring. The driver bends the whole rhythm. A follower slips between the beats and stays where you leave it.
+Clutch is a polyrhythmic engine: four 16-step rotors for use with norns, grid and arc. Turn on motors, create links, and play with manual overrides.
 
 ![Clutch on norns. Four rotors form two pairs at 96 BPM. The first and third rotors drive the others.](docs/clutch.gif)
 
-Dots are hits. The hands show position. An underline marks a motor, and a line below two rotors shows a link. A negative rate means the rotor is turning backward.
+Dots are notes. Underlines show enabled motors, and connecting lines show links. Negative rates mean the rotor is spinning backwards.
 
 ## Install
 
-Clutch includes its own four-voice percussion engine. Connect a **grid 256** or a **horizontal grid 128** and an **arc 4** on port 1 of each type.
+Clutch includes its own four-voice percussion engine. Connect a **grid 256** or a **grid 128** and an **arc 4** on port 1 of each divice type.
 
 In the [Maiden](https://monome.org/docs/norns/maiden/) command line, run
 
