@@ -54,6 +54,66 @@ local function rate_label(rate)
   return prefix..string.format("%.2g",rate)
 end
 
+-- The selector follows norns MIDI ports, including devices plugged in later.
+local function port_label(p)
+  local n=p:get()
+  local port=midi.connect(n)
+  if not port or not port.device then return n.." (offline)" end
+  return n.." "..util.trim_string_to_width(port.name,60)
+end
+
+-- Keep the original destination until note-off. A hot-plugged replacement
+-- on the same port must never receive a previous device's note-off.
+local function release_note(w)
+  local held=w.held_note
+  if not held then return end
+  w.held_note=nil
+  if held.port.device==held.device or midi.devices[held.device.id]==held.device then
+    held.device:note_off(held.note,0,held.channel)
+  end
+end
+
+function C:add_midi()
+  params:add_group("cl_midi","MIDI output",16)
+  for i,w in ipairs(self.w) do
+    local label=i.."  "
+    local output,port="cl_output"..i,"cl_port"..i
+    local channel,length="cl_channel"..i,"cl_length"..i
+    self:option(output,label.."output",{"internal","MIDI","both"},1)
+    self.ids[#self.ids+1]=port
+    params:add_number(port,label.."port",1,16,1,port_label)
+    self:number(channel,label.."channel",1,16,i)
+    self.ids[#self.ids+1]=length
+    local spec=require("core/controlspec").new(10,2000,"lin",10,100,"ms",1/199)
+    params:add_control(length,label.."length",spec,
+      function(p) return string.format("%.0f ms",p:get()) end)
+    local function release() release_note(w) end
+    params:set_action(output,release)
+    params:set_action(port,release)
+    params:set_action(channel,release)
+    params:set_action("cl_level"..i,function(level) if level==0 then release() end end)
+  end
+end
+
+function C:send_note(i,note,force)
+  local w=self.w[i]
+  release_note(w)
+  local port=midi.connect(params:get("cl_port"..i))
+  if not port or not port.device then return end
+  local channel=params:get("cl_channel"..i)
+  note=T.clamp(T.round(note),0,127)
+  -- A retrigger on a shared key replaces its old gate, even across rotors.
+  for _,other in ipairs(self.w) do
+    local held=other.held_note
+    if held and held.device==port.device and held.channel==channel and held.note==note then
+      release_note(other)
+    end
+  end
+  port:note_on(note,T.clamp(T.round(force*127),1,127),channel)
+  w.held_note={port=port,device=port.device,note=note,channel=channel,
+    deadline=util.time()+params:get("cl_length"..i)/1000}
+end
+
 function C:add_levels()
   for i=1,4 do
     self:number("cl_level"..i,"rotor "..i.." level",0,100,100)
@@ -96,6 +156,7 @@ function C:setup()
   self.held={}
   self.groups={}
   self:add_levels()
+  self:add_midi()
   self:rebuild()
   params:set_action("cl_speed",function(x) self:set_clocked(x==2) end)
   params:set_action("cl_settle",function(factor)
@@ -111,6 +172,37 @@ function C:setup()
       end
     end
   end)
+end
+
+-- Give each edge its own stem at each end. Short links sit closest to
+-- the rotors, with longer links routed around them.
+function C:layout_links()
+  local links,stems={},{ {},{},{},{} }
+  for _,e in ipairs(self.edges) do
+    local a,b=min(e.a,e.b),max(e.a,e.b)
+    links[#links+1]={a=a,b=b,y=56}
+  end
+  table.sort(links,function(l,r)
+    if l.b-l.a==r.b-r.a then return l.a<r.a end
+    return l.b-l.a<r.b-r.a
+  end)
+  for n=#links,1,-1 do
+    local l=links[n]
+    table.insert(stems[l.a],l)
+    table.insert(stems[l.b],1,l)
+  end
+  for i,list in ipairs(stems) do
+    for n,l in ipairs(list) do
+      l[i]=16+(i-1)*32+(n-(#list+1)/2)*(#list==3 and 6 or 8)
+    end
+  end
+  for n,l in ipairs(links) do
+    for j=1,n-1 do
+      local r=links[j]
+      if r[r.b]>=l[l.a] and l[l.b]>=r[r.a] then l.y=max(l.y,r.y+3) end
+    end
+  end
+  self.links,self.stems=links,stems
 end
 
 -- Each group has a signed ratio per rotor relative to its first rotor.
@@ -182,6 +274,7 @@ function C:rebuild(driver,keep_first)
       end
     end
   end
+  self:layout_links()
   -- Links sharing one physical key must also share a pulse.
   self.pulses={}
   for n,e in ipairs(self.edges) do
@@ -204,6 +297,7 @@ function C:stop_group(g)
   self:cancel_settle(g)
   for j in pairs(g.r) do
     local w=self.w[j]
+    release_note(w)
     w.rate,w.delta,w.slip=0,0,0
   end
   self:speed(g,0)
@@ -534,7 +628,7 @@ local function accented(w,x)
   local distance=back and -((ref-x)%16) or (x-ref)%16
   return w.accent[w.lo+(head-w.lo+distance)%(w.hi-w.lo+1)]
 end
-function C:cross(i,x,steps)
+function C:cross(i,x,steps,skip_midi)
   local w=self.w[i]
   -- Advance through rests, mutes and the step-16 seam without restarting.
   if w.lo~=1 or w.hi~=16 then
@@ -550,19 +644,28 @@ function C:cross(i,x,steps)
   if level==0 then return end
   if self.rows==4 then w.glow[pitch_pad(w,x)]=pulse_time end
   local force=(0.36+0.46*min(1,abs(w.velocity)))*(accented(w,x) and 1.2 or 0.77)
-  local decay=({0.68,0.21,0.36,0.86})[i]*params:get("cl_ring")/54
-  engine.strike(i,T.hz(self:note(i,x)),force*(level/100),decay,(i-1)/3,sign(w.velocity))
+  local output=params:get("cl_output"..i)
+  local note=self:note(i,x)
+  force=force*(level/100)
+  if output~=1 and not skip_midi then self:send_note(i,note,force) end
+  if output~=2 then
+    local decay=({0.68,0.21,0.36,0.86})[i]*params:get("cl_ring")/54
+    engine.strike(i,T.hz(note),force,decay,(i-1)/3,sign(w.velocity))
+  end
 end
 function C:crossings(i,first,last,dir)
   -- A fast chain can turn many times in one timer tick. Keep up to four
   -- hits from the latest lap, counting all skipped steps in the accent loop.
   local count=(last-first)*dir+1
   local start=first
-  if count>4 then
+  -- Simultaneous hits share one MIDI voice. Send just the newest one.
+  local latest
+  if count>1 then
     local hits=0
     for n=0,min(count,16)-1 do
       start=last-n*dir
       if self.w[i].hits[start%16+1] then
+        latest=latest or start
         hits=hits+1
         if hits==4 then break end
       end
@@ -570,7 +673,7 @@ function C:crossings(i,first,last,dir)
   end
   local steps=(start-first)*dir+1
   for k=start,last,dir do
-    self:cross(i,k%16+1,steps)
+    self:cross(i,k%16+1,steps,latest and k~=latest)
     steps=1
   end
 end
@@ -588,6 +691,13 @@ local function settle(w,beat_delta)
   return s.travel-last
 end
 function C:tick(dt)
+  local now=util.time()
+  for _,w in ipairs(self.w) do
+    local held=w.held_note
+    if held and (now>=held.deadline or held.port.device~=held.device) then
+      release_note(w)
+    end
+  end
   for i,h in pairs(self.held) do
     h.time=h.time+dt
     if h.mod and h.time>=brake_time then
@@ -653,6 +763,7 @@ function C:tick(dt)
       extra=T.round(w.offset+extra)-w.offset
     end
     w.velocity=g.v*g.r[i]+extra/dt
+    if w.velocity==0 then release_note(w) end
     local a=w.pos*16
     local b=a+w.velocity*16*dt
     if (self.clocked or g.motor) and w.rate~=0 then
@@ -823,14 +934,29 @@ function C:status()
   end
   return string.format("%s   %+.1f rpm",T.note(self:note(self.focus)),self.w[self.focus].velocity*60)
 end
-function C:screen()
-  for _,e in ipairs(self.edges) do
-    local a,b=min(e.a,e.b),max(e.a,e.b)
-    local y=56+3*(b-a-1)
-    T.line(16+(a-1)*32,49,16+(a-1)*32,y,7)
-    T.line(16+(b-1)*32,49,16+(b-1)*32,y,7)
-    T.line(16+(a-1)*32,y,16+(b-1)*32,y,9)
+-- Trace outwards from the current driver, independent of press order.
+function C:mark_parents(i,from)
+  for _,l in ipairs(self.stems[i]) do
+    local child=l.a==i and l.b or l.a
+    if child~=from then
+      T.box(l[i]-2,51,5,1,15)
+      self:mark_parents(child,i)
+    end
   end
+end
+function C:screen()
+  for _,l in ipairs(self.links) do
+    local a,b=l[l.a],l[l.b]
+    -- Leave a pixel of space on each side of a crossing.
+    if l.y>56 then
+      T.box(a-1,55,3,l.y-55,0)
+      T.box(b-1,55,3,l.y-55,0)
+    end
+    T.box(a,51,1,l.y-51,7)
+    T.box(b,51,1,l.y-51,7)
+    T.box(a,l.y,b-a+1,1,9)
+  end
+  for _,g in ipairs(self.groups) do self:mark_parents(g.driver) end
   for i,w in ipairs(self.w) do
     local cx=16+(i-1)*32
     screen.level(i==self.focus and 9 or 3)
@@ -856,7 +982,9 @@ function C:screen()
   end
 end
 function C:export()
-  return {edges=self.edges,wheels=T.array(4,function(i)
+  local drivers={}
+  for _,g in ipairs(self.groups) do drivers[#drivers+1]=g.driver end
+  return {edges=self.edges,drivers=drivers,wheels=T.array(4,function(i)
     local w=self.w[i]
     return {hits=w.hits,accent=w.accent,pos=w.pos,offsets=w.offsets,phase=w.offset,
       lo=w.lo,hi=w.hi,cursor=w.cursor,last_step=w.last_step}
@@ -876,6 +1004,15 @@ function C:restore(d)
   end
   self.edges=d.edges or {}
   self:rebuild()
+  for _,i in ipairs(d.drivers or {}) do
+    if self.w[i] then self.w[i].group.driver=i end
+  end
 end
 
-return T.bind(C)
+T.bind(C)
+local finish=cleanup
+function cleanup()
+  if C.w then for _,w in ipairs(C.w) do release_note(w) end end
+  finish()
+end
+return C

@@ -2,7 +2,7 @@
 
 ![Clutch on norns. Four rotors form two pairs at 96 BPM. The first and third rotors drive the others.](docs/clutch.gif)
 
-Dots are notes. Underlines show enabled motors, and connecting lines show links. Negative rates mean the rotor is spinning backwards.
+Dots are notes. A long underline marks a motor. The short bar at the top of each link marks its parent. Follow the line to the other end to find its follower. Negative rates mean the rotor is spinning backwards.
 
 ## Install
 
@@ -75,6 +75,8 @@ A motor sets the speed relative to the norns clock. A link sets how two rotors m
 
 **Which motor leads?** If both sides have motors, hold the side you want to keep first. Its motor drives the whole group. With only one motor, you can change the ratio from either end. Tap a speed on a follower to make it the new driver.
 
+In a **1 → 2 → 3** chain, rotor 1 has the motor underline. Rotor 2 has a plain connector from 1 and a short bar on its link to 3. Start a motor on 3 and the bars switch ends.
+
 Each link reverses direction. Divide the driving gear’s column by the other gear’s column to get the multiplier. At **10:2**, a **1×** motor stays at **1×** and its follower runs at **−5×**. Links can branch or form chains. Clutch ignores links that would close a circle.
 
 At extreme ratios, a rotor can cross several notes in one timer tick. Clutch plays up to four of the latest hits from that turn and counts every step for timing and accents.
@@ -120,6 +122,19 @@ Speeds are turns per four beats. Pitch values are semitones from the rotor’s b
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Speed | 9/8 | 5/4 | 4/3 | 3/2 | 5/3 | 7/4 | 15/8 | 2 |
 | Pitch | +3 | +5 | +7 | +10 | +12 | +14 | +15 | +19 |
+
+## MIDI output
+
+Connect a USB MIDI synth or interface. In **PARAMETERS → EDIT → MIDI output**, each number identifies a rotor. Set **1 port** to the connected device, then set **1 output** to **both** to hear the first rotor on norns and the synth together.
+
+| Setting | What it does |
+| --- | --- |
+| Output | **internal** (default), **MIDI** or **both** |
+| Port | Shows the device name or **offline**. Check port assignments in **SYSTEM → DEVICES → MIDI**. |
+| Channel | 1–16. Each rotor starts on its own channel, 1 through 4. |
+| Length | 10–2000 ms. Each note ends after this interval or at the next hit on that rotor, whichever comes first. The default is 100 ms. |
+
+MIDI follows step pitch, rotor tuning and transpose. Accents, speed and rotor level shape velocity. Muting a rotor ends its note. If several hits land in one timer tick, that rotor sends the latest one. **K2 + K3** saves routing with the session.
 
 ## Arc and norns
 
