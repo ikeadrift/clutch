@@ -80,6 +80,8 @@ A motor sets the speed relative to the norns clock. A link sets how two rotors m
 
 In a **1 → 2 → 3** chain, rotor 1 has the motor underline. Rotor 2 has a plain connector from 1 and a short bar on its link to 3. Start a motor on 3 and the bars switch ends.
 
+**Slip a branch.** If 1 drives 2 and 3, and 3 drives 4, turn ring 3 to shift 3 and 4 together. Rotors 1 and 2 keep time. With 4 running twice as fast, a one-step shift on 3 moves 4 by two steps. If their directions differ, the steps go opposite ways. Turn ring 4 to shift only 4. Turn ring 1 to bend all four.
+
 Links change speed. Each rotor keeps its direction, even through a stop or a session reload. New rotors start forward. Divide the driving gear’s column by the other gear’s column to get the multiplier. At **10:2**, a **1×** motor stays at **1×** and its follower runs at **5×** or **−5×**, whichever direction you chose. Links can branch or form chains. Clutch ignores links that would close a circle.
 
 At extreme ratios, a rotor can cross several notes in one timer tick. Clutch plays up to four of the latest hits from that turn and counts every step for timing and accents.
@@ -158,4 +160,4 @@ Each arc ring plays one rotor. Faster rotors strike harder. Hold **K2** to switc
 
 **E1** sets the overall level. **K3** stops all moving rotors. When stopped, K3 pushes the selected rotor. **K2 + K3** saves the session. Leaving the script also saves it. Patterns, tunings, links, directions, accent ranges, levels and timing offsets return with the rotors stopped.
 
-In **PARAMETERS → EDIT**, adjust **motor return ms** for a longer or shorter rebound. **Gear slip** determines when you can shift a follower independently. Choose **on** for any moving group, **motors only** for powered groups, or **off** to move the group together from any ring.
+In **PARAMETERS → EDIT**, adjust **motor return ms** for a longer or shorter rebound. **Gear slip** determines when you can shift a follower and everything it drives. Choose **on** for any moving group, **motors only** for powered groups, or **off** to move the group together from any ring.

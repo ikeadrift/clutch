@@ -7,7 +7,7 @@
 -- 1 + speed: reverse
 -- hold two rows to link
 -- gear + arc: direction
--- turn follower to slip
+-- turn to slip a branch
 --
 -- 256: steps, accents,
 -- gears, pitch
@@ -426,7 +426,7 @@ function C:turn(i,d)
   if not g.motor and g.v==0 then g.driver=i end
   local slip=params:get("cl_slip")
   if i~=g.driver and g.v~=0 and (slip==1 or (slip==2 and g.motor)) then
-    -- A hand on a follower moves just that playhead. No change to the train.
+    -- Queue the hand motion once. Descendants inherit its actual travel.
     w.slip=T.clamp(w.slip+d/256,-1,1)
     self:notice("slip "..i,0.35)
     return
@@ -734,6 +734,24 @@ local function settle(w,beat_delta)
   if u>=1 then w.engage=nil end
   return s.travel-last
 end
+-- Follow the same parent links as the screen, starting at the current
+-- driver. Smooth and limit the hand once, before applying signed ratios.
+-- A child can add a slip of its own without feeding it upstream.
+function C:slip_branch(i,from,inherited,fraction,limit)
+  local w=self.w[i]
+  if not from then w.slip=0 end
+  local own=T.clamp(w.slip*fraction,-limit,limit)
+  if abs(w.slip-own)<0.000001 then own=w.slip end
+  w.slip=w.slip-own
+  w.nudge=inherited+own
+  local r=w.group.r
+  for _,l in ipairs(self.stems[i]) do
+    local child=l.a==i and l.b or l.a
+    if child~=from then
+      self:slip_branch(child,i,w.nudge*r[child]/r[i],fraction,limit)
+    end
+  end
+end
 function C:tick(dt)
   local now=util.time()
   for _,w in ipairs(self.w) do
@@ -785,6 +803,7 @@ function C:tick(dt)
       end
       self:speed(g,v)
     end
+    self:slip_branch(g.driver,nil,0,slip_fraction,dt*3)
   end
   if params:get("cl_pulse")==2 then
     self.phase=(self.clocked and self.beat/3 or util.time()/1.5)%1
@@ -795,14 +814,11 @@ function C:tick(dt)
       if left<=dt then w.glow[col]=nil else w.glow[col]=left-dt end
     end
     local g=w.group
-    local slip=T.clamp(w.slip*slip_fraction,-dt*3,dt*3)
-    if abs(w.slip-slip)<0.000001 then slip=w.slip end
-    w.slip=w.slip-slip
     local shifting=w.engage
     -- Motor transitions follow the live beat, including tempo changes.
     -- Coasting rotors still settle if an external transport is stopped.
     local beat_delta=(self.clocked or g.motor) and self.beat-previous or dt*scale*4
-    local extra=slip+g.travel*g.r[i]+settle(w,beat_delta)
+    local extra=w.nudge+g.travel*g.r[i]+settle(w,beat_delta)
     if shifting and not w.engage and abs(wrapped(w.offset+extra))<1e-10 then
       extra=T.round(w.offset+extra)-w.offset
     end
