@@ -126,6 +126,23 @@ function C:set_level(i,x)
   self:notice("rotor "..i.."  "..(level==0 and "mute" or level.."%"),0.9)
 end
 function C:setup()
+  -- Leave the action out of both session storage and parameter presets.
+  params:add_trigger("cl_new_pattern","new pattern")
+  params:set_save("cl_new_pattern",false)
+  self.new_pattern=params:lookup_param("cl_new_pattern")
+  params:set_action("cl_new_pattern",function()
+    if not norns.menu.status() then return end
+    local now=util.time()
+    if self.confirm_until and now<self.confirm_until then
+      self.confirm_until=nil
+      self:clear_pattern()
+      self.new_pattern.name="pattern cleared"
+      self.cleared_until=now+1
+    elseif not self.cleared_until then
+      self.confirm_until=now+4
+      self.new_pattern.name="K3 again to clear?"
+    end
+  end)
   self:option("cl_speed","speed mode",{"free","clocked"},1)
   self:option("cl_pulse","link pulse",{"off","on"},1)
   self:option("cl_slip","gear slip",{"on","motors only","off"},1)
@@ -636,6 +653,22 @@ function C:release()
   self.held={}
   for _,w in ipairs(self.w) do w.edits={}; w.anchor=nil end
 end
+function C:clear_pattern()
+  self:release()
+  for _,g in ipairs(self.groups) do self:stop_group(g) end
+  self.edges,self.focus={},1
+  params:set("cl_root",0)
+  for i,w in ipairs(self.w) do
+    params:set("cl_dir"..i,1)
+    params:set("cl_pitch"..i,7)
+    w.hits,w.accent,w.offsets=bits({}),bits({}),{}
+    w.lo,w.hi,w.cursor,w.last_step=1,16,nil,nil
+    w.pos,w.offset,w.nudge=-0.002,0,0
+    w.flash,w.glow,w.step=0,{},nil
+  end
+  self:rebuild()
+  self:notice("pattern cleared")
+end
 function C:moving()
   for _,w in ipairs(self.w) do
     if w.group.motor or (self.clocked and w.rate~=0) or abs(w.velocity)>0.0001 then return true end
@@ -758,6 +791,11 @@ function C:slip_branch(i,from,inherited,fraction,limit)
 end
 function C:tick(dt)
   local now=util.time()
+  local deadline=self.confirm_until or self.cleared_until
+  if deadline and (now>=deadline or not norns.menu.status()) then
+    self.confirm_until,self.cleared_until=nil,nil
+    self.new_pattern.name="new pattern"
+  end
   for _,w in ipairs(self.w) do
     local held=w.held_note
     if held and (now>=held.deadline or held.port.device~=held.device) then

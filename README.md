@@ -20,6 +20,8 @@ Wait for installation to finish, restart norns once so it finds the engine, then
 
 Clutch opens stopped. A fresh install has a few hits on each rotor.
 
+**Start empty.** In **PARAMETERS → EDIT**, select **new pattern**. Press K3, then press K3 again within four seconds to confirm. Wait four seconds or leave the menu to cancel. This stops all rotors, releases MIDI notes and clears hits, accents, tunings, links, directions and timing offsets. Levels, MIDI routing, tempo and sound settings stay put. There is no undo.
+
 1. **Start the bass.** Tap column **8** on the first gear row. Rotor 1 makes one turn in four beats.
 2. **Add the second rotor.** Hold that same pad. While it’s down, tap column **4** on the second gear row. Release both. Rotor 2 runs twice as fast. Each rotor keeps its own direction.
 3. **Bend the pair.** Turn ring 1 against the motion, then let go. Both rotors ease back to speed.
