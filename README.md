@@ -80,6 +80,8 @@ A motor sets the speed relative to the norns clock. A link sets how two rotors m
 
 In a **1 → 2 → 3** chain, rotor 1 has the motor underline. Rotor 2 has a plain connector from 1 and a short bar on its link to 3. Start a motor on 3 and the bars switch ends.
 
+**Try different ratios.** Start rotor 1 at column 8. Hold that pad and tap columns 4, 6 and 8 in turn on rotor 2’s gear row. Rotor 2 moves through 2×, 4/3× and 1× while rotor 1 keeps the motor. Repeat the same pair to unlink it. Release the first pad before tapping a new motor speed.
+
 **Slip a branch.** If 1 drives 2 and 3, and 3 drives 4, turn ring 3 to shift 3 and 4 together. Rotors 1 and 2 keep time. With 4 running twice as fast, a one-step shift on 3 moves 4 by two steps. If their directions differ, the steps go opposite ways. Turn ring 4 to shift only 4. Turn ring 1 to bend all four.
 
 Links change speed. Each rotor keeps its direction, even through a stop or a session reload. New rotors start forward. Divide the driving gear’s column by the other gear’s column to get the multiplier. At **10:2**, a **1×** motor stays at **1×** and its follower runs at **5×** or **−5×**, whichever direction you chose. Links can branch or form chains. Clutch ignores links that would close a circle.

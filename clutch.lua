@@ -598,7 +598,10 @@ function C:pad(i,r,x,z)
     -- Column 1 stays down as a modifier. Consume the stop on the first
     -- speed press, so either release order and repeated speed taps work.
     local held=self.held[i]
-    if held and held.x==1 then
+    -- The first link pad stays in charge until its own release. A second
+    -- finger rolling across the partner row can replace even column 1.
+    if held and held.anchor then return end
+    if held and held.x==1 and not held.partner then
       if x>1 and not held.mod and not self.shift
         and (not held.used or held.reverse) then
         held.used,held.reverse=true,x
@@ -611,8 +614,9 @@ function C:pad(i,r,x,z)
     if h.mod then return end
     for j=1,4 do
       local a=self.held[j]
-      if j~=i and a and not a.mod and not a.used then
+      if j~=i and a and not a.mod and (a.anchor or not a.used) then
         h.used,a.used=true,true
+        a.anchor,h.partner=true,true
         self:mesh(j,a.x,i,x)
         break
       end
