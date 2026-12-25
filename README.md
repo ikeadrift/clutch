@@ -33,6 +33,8 @@ The first two gear rows are **3 and 7** on grid 256, **2 and 4** on grid 128. Co
 
 Each ring gets four rows. The bright pitch stripe ends each block.
 
+[Print the one-page grid 256 guide](docs/clutch.pdf)
+
 ![Grid 256 map. Rings one through four occupy rows 1–4, 5–8, 9–12 and 13–16. Each block contains steps, accents, gears and pitch.](docs/grid-256.png)
 
 | Rows | Control | Gesture |
