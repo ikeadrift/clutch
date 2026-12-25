@@ -50,13 +50,13 @@ end
 
 function C:add_levels()
   for i=1,4 do
-    self:number("cl_level"..i,"wheel "..i.." level",0,100,100)
+    self:number("cl_level"..i,"rotor "..i.." level",0,100,100)
   end
 end
 function C:set_level(i,x)
   local level=T.round((x-1)*100/15)
   params:set("cl_level"..i,level)
-  self:notice("wheel "..i.."  "..(level==0 and "mute" or level.."%"),0.9)
+  self:notice("rotor "..i.."  "..(level==0 and "mute" or level.."%"),0.9)
 end
 function C:setup()
   self:option("cl_speed","speed mode",{"free","clocked"},1)
@@ -70,7 +70,7 @@ function C:setup()
   self.w=T.array(4,function(i)
     local w={pos=-0.002,velocity=0,rate=0,delta=0,offset=0,slip=0,hits=bits(pattern[i]),accent=bits({1,9}),
       pitch=7,offsets={},edits={},glow={},flash=0,step=0,lo=1,hi=16}
-    self:option("cl_pitch"..i,"wheel "..i.." pitch",
+    self:option("cl_pitch"..i,"rotor "..i.." pitch",
       T.array(16,function(x) return string.format("%+d st",pitches[x]) end),7)
     params:set_action("cl_pitch"..i,function(x) w.pitch=x end)
     return w
@@ -83,7 +83,7 @@ function C:setup()
   params:set_action("cl_speed",function(x) self:set_clocked(x==2) end)
 end
 
--- Each group has a signed ratio per wheel relative to its first wheel.
+-- Each group has a signed ratio per rotor relative to its first rotor.
 -- A forest prevents incompatible ratios around a closed loop.
 function C:rebuild(driver)
   self.groups={}
@@ -99,13 +99,13 @@ function C:rebuild(driver)
     end
   end
   local old={}
-  for j,wheel in ipairs(self.w) do old[j]=wheel.group; wheel.group=nil end
+  for j,rotor in ipairs(self.w) do old[j]=rotor.group; rotor.group=nil end
   for i,w in ipairs(self.w) do
     if not w.group then
       local g={r={},mass=0,peak=0,bend=0}
       self.groups[#self.groups+1]=g
       visit(g,i,1)
-      -- Keep the motor with its own wheel when splitting a train. If two
+      -- Keep the motor with its own rotor when splitting a train. If two
       -- motors join, the group whose gear was held first runs the train.
       local first=g.r[driver] and driver or i
       local prev=old[first]
@@ -430,7 +430,7 @@ function C:cross(i,x)
     w.last_step=x
   end
   if not w.hits[x] then return end
-  -- Muted wheels still drive their partners and show each hit.
+  -- Muted rotors still drive their partners and show each hit.
   w.flash,w.step=0.092,x
   local level=params:get("cl_level"..i)
   if level==0 then return end
@@ -500,7 +500,7 @@ function C:tick(dt)
       b=self.beat*w.rate*4+(w.offset+extra)*16
     end
     w.offset=(w.offset+extra)%1
-    -- Cross unwrapped boundaries before reducing the wheel modulo one.
+    -- Cross unwrapped boundaries before reducing the rotor modulo one.
     if b>a then
       for k=floor(a)+1,floor(b) do self:cross(i,k%16+1) end
     elseif b<a then
@@ -510,7 +510,7 @@ function C:tick(dt)
   end
 end
 -- A shared pad reveals all direct partners. If the driver speed has
--- its own pad, holding it reveals the pairs attached to that wheel.
+-- its own pad, holding it reveals the pairs attached to that rotor.
 function C:inspect_gear(i,x)
   local h=self.held[i]
   if not h then return false end
